@@ -20,7 +20,12 @@ fun releaseSigning(): Map<String, String>? {
 
 android {
     namespace = "com.github.kusl.msoc"
-    compileSdk = 37
+    compileSdk {
+        // Compose 1.13 needs the 37.1 minor SDK at compile time; targetSdk stays 37.
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.github.kusl.msoc"
