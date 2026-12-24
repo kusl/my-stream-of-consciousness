@@ -1,0 +1,2122 @@
+# REPOSITORY CONTEXT DUMP
+Generated: 2026-12-24T16:48:37-05:00
+Branch:    main
+Commit:    de8d05a 2026-12-24 16:48:19 -0500 add prompt
+Remote:    git@github.com:kusl/my-stream-of-consciousness.git
+Excluded:  ^(docs/llm/|gradlew$|gradlew\.bat$|gradle/wrapper/)
+
+## STATUS
+?? output.txt
+
+## FILES (36)
+app/build.gradle.kts
+app/src/main/AndroidManifest.xml
+app/src/main/java/com/github/kusl/msoc/App.kt
+app/src/main/java/com/github/kusl/msoc/core/Diary.kt
+app/src/main/java/com/github/kusl/msoc/core/EntryNaming.kt
+app/src/main/java/com/github/kusl/msoc/core/Sizes.kt
+app/src/main/java/com/github/kusl/msoc/data/Settings.kt
+app/src/main/java/com/github/kusl/msoc/git/GitRepo.kt
+app/src/main/java/com/github/kusl/msoc/sync/Sync.kt
+app/src/main/java/com/github/kusl/msoc/ui/ChatScreen.kt
+app/src/main/java/com/github/kusl/msoc/ui/MainActivity.kt
+app/src/main/java/com/github/kusl/msoc/ui/MainViewModel.kt
+app/src/main/java/com/github/kusl/msoc/ui/SettingsScreen.kt
+app/src/main/res/drawable/ic_launcher_foreground.xml
+app/src/main/res/mipmap-anydpi/ic_launcher.xml
+app/src/main/res/values-night/themes.xml
+app/src/main/res/values/strings.xml
+app/src/main/res/values/themes.xml
+app/src/main/res/xml/data_extraction_rules.xml
+app/src/test/java/com/github/kusl/msoc/core/DiaryTest.kt
+app/src/test/java/com/github/kusl/msoc/core/EntryNamingTest.kt
+app/src/test/java/com/github/kusl/msoc/core/SizesTest.kt
+app/src/test/java/com/github/kusl/msoc/ui/ChatScreenTest.kt
+app/src/test/resources/robolectric.properties
+build.gradle.kts
+docs/SPEC.md
+export.sh
+.github/dependabot.yml
+.github/workflows/ci.yml
+.github/workflows/release.yml
+.gitignore
+gradle/libs.versions.toml
+gradle.properties
+output.txt
+README.md
+settings.gradle.kts
+
+################################################################################
+# FILE: app/build.gradle.kts (3327 bytes)
+################################################################################
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+val signingKeys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+
+fun releaseSigning(): Map<String, String>? {
+    val env = listOf("MSOC_KEYSTORE_PATH", "MSOC_KEYSTORE_PASSWORD", "MSOC_KEY_ALIAS", "MSOC_KEY_PASSWORD")
+        .map { System.getenv(it).orEmpty() }
+    if (env[0].isNotBlank()) return signingKeys.zip(env).toMap()
+    val file = rootProject.file("keystore.properties")
+    if (!file.exists()) return null
+    val props = Properties().apply { file.inputStream().use(::load) }
+    return signingKeys.associateWith { props.getProperty(it).orEmpty() }.takeIf { it.getValue("storeFile").isNotBlank() }
+}
+
+android {
+    namespace = "com.github.kusl.msoc"
+    compileSdk {
+        // Compose 1.13 needs the 37.1 minor SDK at compile time; targetSdk stays 37.
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
+
+    defaultConfig {
+        applicationId = "com.github.kusl.msoc"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = System.getenv("MSOC_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("MSOC_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+    }
+
+    val signing = releaseSigning()
+    signingConfigs {
+        if (signing != null) {
+            create("release") {
+                storeFile = file(signing.getValue("storeFile"))
+                storePassword = signing["storePassword"]
+                keyAlias = signing["keyAlias"]
+                keyPassword = signing["keyPassword"]
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    packaging {
+        resources {
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/DEPENDENCIES",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
+                "/META-INF/versions/**",
+                "/about.html",
+                "/plugin.properties",
+            )
+        }
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    val composeBom = platform(libs.compose.bom)
+    implementation(composeBom)
+    implementation(libs.compose.material3)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.viewmodel)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.work)
+    implementation(libs.jgit)
+    debugImplementation(libs.compose.ui.test.manifest)
+
+    testImplementation(composeBom)
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+}
+
+################################################################################
+# FILE: app/src/main/AndroidManifest.xml (1334 bytes)
+################################################################################
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Msoc">
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity-alias
+            android:name=".ui.ShareText"
+            android:exported="true"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+
+</manifest>
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/App.kt (1802 bytes)
+################################################################################
+package com.github.kusl.msoc
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import com.github.kusl.msoc.core.Diary
+import com.github.kusl.msoc.core.EntryNaming
+import com.github.kusl.msoc.data.Settings
+import com.github.kusl.msoc.data.TokenCipher
+import com.github.kusl.msoc.git.GitRepo
+import com.github.kusl.msoc.sync.SyncScheduler
+import java.io.File
+
+class App : Application() {
+    val container by lazy { Container(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        if (System.getProperty("user.home").isNullOrEmpty()) System.setProperty("user.home", filesDir.path)
+    }
+}
+
+class Container(private val context: Context) {
+    val settings = Settings(context.getSharedPreferences("settings", Context.MODE_PRIVATE), TokenCipher())
+    val diary = diaryAt(File(context.filesDir, "repo"), mirror = false)
+    val mirror = diaryAt(File(context.filesDir, "mirror"), mirror = true)
+    val sync = SyncScheduler(context)
+
+    fun active() = if (settings.readOnly()) mirror else diary
+
+    fun shareTarget(enabled: Boolean) {
+        val state = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        val component = ComponentName(context.packageName, SHARE_TARGET)
+        if (context.packageManager.getComponentEnabledSetting(component) != state) {
+            context.packageManager.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
+        }
+    }
+
+    private fun diaryAt(dir: File, mirror: Boolean) = Diary(dir, GitRepo(dir, EntryNaming.DIR, EntryNaming::renamed), settings, mirror)
+
+    private companion object {
+        const val SHARE_TARGET = "com.github.kusl.msoc.ui.ShareText"
+    }
+}
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/core/Diary.kt (3484 bytes)
+################################################################################
+package com.github.kusl.msoc.core
+
+import com.github.kusl.msoc.git.GitRepo
+import com.github.kusl.msoc.git.Remote
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.eclipse.jgit.lib.PersonIdent
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+
+data class Entry(val path: String, val at: Instant, val size: Long, val preview: String, val truncated: Boolean)
+
+interface SettingsSource {
+    fun remote(): Remote?
+    fun readOnly(): Boolean
+    fun author(): Pair<String, String>
+}
+
+class Diary(
+    private val root: File,
+    private val repo: GitRepo,
+    private val settings: SettingsSource,
+    private val mirror: Boolean = false,
+    private val clock: () -> Instant = Instant::now,
+) {
+    private val mutex = Mutex()
+
+    suspend fun add(text: String) {
+        check(!mirror)
+        require(Sizes.utf8(text) <= Sizes.MAX)
+        locked {
+            val now = clock()
+            val path = EntryNaming.newPath(now)
+            val file = File(root, path).apply { parentFile?.mkdirs() }
+            try {
+                file.writeText(text)
+            } catch (e: Exception) {
+                file.delete()
+                throw e
+            }
+            runCatching { repo.commit(path, ident(now), EntryNaming.message(path)) }
+            Unit
+        }
+    }
+
+    suspend fun entries(): List<Entry> = locked {
+        File(root, EntryNaming.DIR).walk().filter { it.isFile }.mapNotNull { file ->
+            val path = file.relativeTo(root).invariantSeparatorsPath
+            EntryNaming.instantOf(path)?.let { at ->
+                val (text, cut) = preview(file)
+                Entry(path, at, file.length(), text, cut)
+            }
+        }.sortedByDescending { it.path.substringAfterLast('/') }.toList()
+    }
+
+    suspend fun read(path: String): String? = locked { File(root, path).takeIf { it.isFile }?.readText() }
+
+    suspend fun sync(): Boolean = locked {
+        if (!mirror) repo.uncommitted().forEach { repo.commit(it, ident(EntryNaming.instantOf(it) ?: clock()), EntryNaming.message(it)) }
+        pull()
+    }
+
+    suspend fun refresh(): Boolean = locked { pull() }
+
+    suspend fun hasUnpushed() = locked { !mirror && target() != null && repo.hasUnpushed() }
+
+    suspend fun remoteChanged() = locked { if (mirror) repo.clear() else repo.forgetPushed() }
+
+    private fun target() = settings.remote()?.takeIf { settings.readOnly() == mirror }
+
+    private fun pull(): Boolean = target()?.let { if (mirror) repo.mirror(it) else repo.sync(it) } ?: false
+
+    private fun ident(at: Instant) = settings.author().let { (name, email) -> PersonIdent(name, email, at, ZoneId.systemDefault()) }
+
+    private fun preview(file: File): Pair<String, Boolean> {
+        val buffer = ByteArray(PREVIEW_BYTES)
+        var read = 0
+        file.inputStream().use { input ->
+            while (read < buffer.size) {
+                val n = input.read(buffer, read, buffer.size - read)
+                if (n < 0) break
+                read += n
+            }
+        }
+        val cut = file.length() > read
+        val text = String(buffer, 0, read, Charsets.UTF_8)
+        return (if (cut) text.trimEnd('\uFFFD') else text) to cut
+    }
+
+    private suspend fun <T> locked(block: () -> T): T = mutex.withLock { withContext(Dispatchers.IO) { block() } }
+
+    private companion object {
+        const val PREVIEW_BYTES = 4096
+    }
+}
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/core/EntryNaming.kt (1057 bytes)
+################################################################################
+package com.github.kusl.msoc.core
+
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import kotlin.random.Random
+
+object EntryNaming {
+    const val DIR = "entries"
+    private val stamp = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH-mm-ss.SSS'Z'")
+    private val day = DateTimeFormatter.ofPattern("uuuu/MM/dd")
+    private val name = Regex("""(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z)-[0-9a-f]{8}\.txt""")
+
+    fun newPath(at: Instant): String {
+        val utc = at.atOffset(ZoneOffset.UTC)
+        return "$DIR/${day.format(utc)}/${stamp.format(utc)}-${suffix()}.txt"
+    }
+
+    fun renamed(path: String) = "${path.substringBeforeLast('-')}-${suffix()}.txt"
+
+    fun instantOf(path: String): Instant? = name.matchEntire(path.substringAfterLast('/'))
+        ?.let { LocalDateTime.parse(it.groupValues[1], stamp).toInstant(ZoneOffset.UTC) }
+
+    fun message(path: String) = "Add ${path.substringAfterLast('/')}"
+
+    private fun suffix() = "%08x".format(Random.nextInt())
+}
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/core/Sizes.kt (815 bytes)
+################################################################################
+package com.github.kusl.msoc.core
+
+import java.util.Locale
+
+object Sizes {
+    const val SHOW = 100L * 1024
+    const val WARN = 1024L * 1024
+    const val MAX = 10L * 1024 * 1024
+
+    fun format(bytes: Long): String =
+        if (bytes < WARN) String.format(Locale.ROOT, "%.1f KiB", bytes / 1024.0)
+        else String.format(Locale.ROOT, "%.1f MiB", bytes / 1048576.0)
+
+    fun utf8(text: CharSequence): Long {
+        var bytes = 0L
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            bytes += when {
+                c.code < 0x80 -> 1
+                c.code < 0x800 -> 2
+                c.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate() -> { i++; 4 }
+                else -> 3
+            }
+            i++
+        }
+        return bytes
+    }
+}
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/data/Settings.kt (3915 bytes)
+################################################################################
+package com.github.kusl.msoc.data
+
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import com.github.kusl.msoc.core.SettingsSource
+import com.github.kusl.msoc.git.Remote
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class Config(
+    val url: String = "",
+    val username: String = "",
+    val token: String = "",
+    val branch: String = "",
+    val readOnly: Boolean = false,
+    val authorName: String = "",
+    val authorEmail: String = "",
+)
+
+class Settings(private val prefs: SharedPreferences, private val cipher: TokenCipher) : SettingsSource {
+    fun load() = Config(
+        url = str(URL),
+        username = str(USER),
+        token = prefs.getString(TOKEN, null)?.let(cipher::decrypt).orEmpty(),
+        branch = str(BRANCH),
+        readOnly = readOnly(),
+        authorName = str(NAME),
+        authorEmail = str(EMAIL),
+    )
+
+    fun save(config: Config) {
+        prefs.edit()
+            .putString(URL, config.url.trim())
+            .putString(USER, config.username.trim())
+            .putString(TOKEN, config.token.trim().takeIf { it.isNotEmpty() }?.let(cipher::encrypt))
+            .putString(BRANCH, config.branch.trim())
+            .putBoolean(READ_ONLY, config.readOnly)
+            .putString(NAME, config.authorName.trim())
+            .putString(EMAIL, config.authorEmail.trim())
+            .apply()
+    }
+
+    var lastError: String?
+        get() = prefs.getString(ERROR, null)
+        set(value) {
+            if (value != lastError) prefs.edit().putString(ERROR, value).apply()
+        }
+
+    override fun remote(): Remote? = load().takeIf { it.url.isNotEmpty() }?.let { Remote(it.url, it.branch, it.username, it.token) }
+
+    override fun readOnly() = prefs.getBoolean(READ_ONLY, false)
+
+    override fun author() = str(NAME).ifEmpty { "Stream of Consciousness" } to str(EMAIL).ifEmpty { "msoc@localhost" }
+
+    private fun str(key: String) = prefs.getString(key, null).orEmpty()
+
+    private companion object {
+        const val URL = "url"
+        const val USER = "username"
+        const val TOKEN = "token"
+        const val BRANCH = "branch"
+        const val READ_ONLY = "read_only"
+        const val NAME = "author_name"
+        const val EMAIL = "author_email"
+        const val ERROR = "last_error"
+    }
+}
+
+class TokenCipher {
+    private val store by lazy { KeyStore.getInstance(PROVIDER).apply { load(null) } }
+
+    fun encrypt(plain: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(plain.toByteArray()), Base64.NO_WRAP)
+    }
+
+    fun decrypt(encoded: String): String? = runCatching {
+        val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV)) }
+        String(cipher.doFinal(bytes, IV, bytes.size - IV))
+    }.getOrNull()
+
+    private fun key(): SecretKey = store.getKey(ALIAS, null) as? SecretKey
+        ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).run {
+            init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build(),
+            )
+            generateKey()
+        }
+
+    private companion object {
+        const val PROVIDER = "AndroidKeyStore"
+        const val ALIAS = "remote-token"
+        const val TRANSFORMATION = "AES/GCM/NoPadding"
+        const val IV = 12
+    }
+}
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/git/GitRepo.kt (8717 bytes)
+################################################################################
+package com.github.kusl.msoc.git
+
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.api.ResetCommand
+import org.eclipse.jgit.dircache.DirCache
+import org.eclipse.jgit.dircache.DirCacheEntry
+import org.eclipse.jgit.lib.CommitBuilder
+import org.eclipse.jgit.lib.Constants
+import org.eclipse.jgit.lib.FileMode
+import org.eclipse.jgit.lib.ObjectId
+import org.eclipse.jgit.lib.ObjectInserter
+import org.eclipse.jgit.lib.ObjectReader
+import org.eclipse.jgit.lib.PersonIdent
+import org.eclipse.jgit.lib.RefUpdate
+import org.eclipse.jgit.revwalk.RevCommit
+import org.eclipse.jgit.revwalk.RevSort
+import org.eclipse.jgit.revwalk.RevWalk
+import org.eclipse.jgit.transport.CredentialsProvider
+import org.eclipse.jgit.transport.RefSpec
+import org.eclipse.jgit.transport.RemoteRefUpdate
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
+import org.eclipse.jgit.treewalk.EmptyTreeIterator
+import org.eclipse.jgit.treewalk.TreeWalk
+import org.eclipse.jgit.treewalk.filter.AndTreeFilter
+import org.eclipse.jgit.treewalk.filter.PathFilter
+import org.eclipse.jgit.treewalk.filter.TreeFilter
+import java.io.File
+import java.io.IOException
+
+data class Remote(val url: String, val branch: String, val username: String, val token: String)
+
+class GitRepo(private val dir: File, private val prefix: String, private val rename: (String) -> String) {
+    private val git by lazy {
+        if (File(dir, Constants.DOT_GIT).isDirectory) Git.open(dir)
+        else Git.init().setDirectory(dir).setInitialBranch(MAIN).call()
+    }
+    private val repo get() = git.repository
+
+    fun commit(path: String, ident: PersonIdent, message: String) {
+        git.add().addFilepattern(path).call()
+        git.commit().setAuthor(ident).setCommitter(ident).setMessage(message).setSign(false).call()
+    }
+
+    fun uncommitted(): List<String> = git.status().addPath(prefix).call().run { untracked + added }.sorted()
+
+    fun hasUnpushed(): Boolean = repo.resolve(Constants.HEAD)?.let { it != repo.resolve(PUSHED) } ?: false
+
+    fun forgetPushed() = deleteRef(PUSHED)
+
+    fun sync(remote: Remote): Boolean {
+        val auth = credentials(remote)
+        val (branch, upstream) = fetch(remote, auth)
+        val head = repo.resolve(Constants.HEAD)
+        if (upstream != null && head != upstream) rebuild(upstream, head).takeIf { it != head }?.let(::moveHead)
+        val tip = repo.resolve(Constants.HEAD) ?: return false
+        if (tip != upstream) {
+            push(remote.url, branch, auth)
+            setRef(TRACKING, tip)
+        }
+        if (repo.resolve(PUSHED) != tip) setRef(PUSHED, tip)
+        return tip != head
+    }
+
+    fun mirror(remote: Remote): Boolean {
+        val upstream = fetch(remote, credentials(remote)).second
+        if (upstream == repo.resolve(SHOWN)) return false
+        if (upstream == null) {
+            clear()
+        } else {
+            moveHead(upstream)
+            setRef(SHOWN, upstream)
+        }
+        return true
+    }
+
+    fun clear() {
+        deleteRef(SHOWN)
+        dir.listFiles()?.filter { it.name != Constants.DOT_GIT }?.forEach { it.deleteRecursively() }
+        repo.indexFile.delete()
+    }
+
+    private fun fetch(remote: Remote, auth: CredentialsProvider?): Pair<String, ObjectId?> {
+        val refs = Git.lsRemoteRepository().setRemote(remote.url).setCredentialsProvider(auth).setTimeout(TIMEOUT).callAsMap()
+        val branch = remote.branch.ifBlank {
+            refs[Constants.HEAD]?.takeIf { it.isSymbolic }?.target?.name?.removePrefix(Constants.R_HEADS) ?: MAIN
+        }
+        val advertised = refs[Constants.R_HEADS + branch]?.objectId ?: return branch to null
+        if (advertised == repo.resolve(TRACKING)) return branch to advertised
+        git.fetch().setRemote(remote.url).setCredentialsProvider(auth).setTimeout(TIMEOUT)
+            .setRefSpecs(RefSpec("+${Constants.R_HEADS}$branch:$TRACKING")).call()
+        return branch to repo.resolve(TRACKING)
+    }
+
+    private fun rebuild(base: ObjectId, head: ObjectId?): ObjectId {
+        val pending = head?.let { pending(it, base) }.orEmpty()
+        repo.newObjectInserter().use { inserter ->
+            repo.newObjectReader().use { reader ->
+                var tip = base
+                var tree: ObjectId = RevWalk(reader).use { it.parseCommit(base).tree }
+                for (entry in pending) {
+                    val blob = inserter.insert(Constants.OBJ_BLOB, entry.bytes)
+                    val existing = TreeWalk.forPath(reader, entry.path, tree)?.use { it.getObjectId(0) }
+                    if (existing == blob) continue
+                    val path = if (existing == null) entry.path else rename(entry.path)
+                    tree = withFile(reader, inserter, tree, path, blob)
+                    tip = inserter.insert(CommitBuilder().apply {
+                        setTreeId(tree)
+                        setParentId(tip)
+                        author = entry.author
+                        committer = entry.committer
+                        message = entry.message
+                    })
+                }
+                inserter.flush()
+                return tip
+            }
+        }
+    }
+
+    private fun pending(head: ObjectId, base: ObjectId): List<Pending> = RevWalk(repo).use { walk ->
+        walk.markStart(walk.parseCommit(head))
+        walk.markUninteresting(walk.parseCommit(base))
+        repo.resolve(PUSHED)?.let { walk.markUninteresting(walk.parseCommit(it)) }
+        walk.sort(RevSort.TOPO, true)
+        walk.sort(RevSort.REVERSE, true)
+        walk.toList().flatMap { commit -> added(commit, commit.parents.firstOrNull()?.let { walk.parseCommit(it).tree }) }
+    }
+
+    private fun added(commit: RevCommit, parentTree: ObjectId?): List<Pending> = TreeWalk(repo).use { walk ->
+        walk.isRecursive = true
+        walk.filter = AndTreeFilter.create(PathFilter.create(prefix), TreeFilter.ANY_DIFF)
+        if (parentTree == null) walk.addTree(EmptyTreeIterator()) else walk.addTree(parentTree)
+        walk.addTree(commit.tree)
+        buildList {
+            while (walk.next()) {
+                if (walk.getRawMode(0) == 0 && FileMode.fromBits(walk.getRawMode(1)) == FileMode.REGULAR_FILE) {
+                    val bytes = repo.open(walk.getObjectId(1)).bytes
+                    add(Pending(walk.pathString, bytes, commit.authorIdent, commit.committerIdent, commit.fullMessage))
+                }
+            }
+        }
+    }
+
+    private fun withFile(reader: ObjectReader, inserter: ObjectInserter, tree: ObjectId, path: String, blob: ObjectId): ObjectId {
+        val cache = DirCache.newInCore()
+        cache.builder().apply {
+            addTree(ByteArray(0), DirCacheEntry.STAGE_0, reader, tree)
+            add(DirCacheEntry(path).apply {
+                fileMode = FileMode.REGULAR_FILE
+                setObjectId(blob)
+            })
+        }.finish()
+        return cache.writeTree(inserter)
+    }
+
+    private fun moveHead(tip: ObjectId) {
+        setRef(Constants.HEAD, tip)
+        git.reset().setMode(ResetCommand.ResetType.HARD).call()
+    }
+
+    private fun push(url: String, branch: String, auth: CredentialsProvider?) {
+        val failed = git.push().setRemote(url).setCredentialsProvider(auth).setTimeout(TIMEOUT)
+            .setRefSpecs(RefSpec("${Constants.HEAD}:${Constants.R_HEADS}$branch")).call()
+            .flatMap { it.remoteUpdates }
+            .filter { it.status != RemoteRefUpdate.Status.OK && it.status != RemoteRefUpdate.Status.UP_TO_DATE }
+        if (failed.isNotEmpty()) throw IOException("Push ${failed.first().status} ${failed.first().message.orEmpty()}".trim())
+    }
+
+    private fun setRef(name: String, id: ObjectId) {
+        val result = repo.updateRef(name).apply { setNewObjectId(id) }.forceUpdate()
+        if (result !in UPDATED) throw IOException("$name $result")
+    }
+
+    private fun deleteRef(name: String) {
+        if (repo.exactRef(name) != null) repo.updateRef(name).apply { isForceUpdate = true }.delete()
+    }
+
+    private fun credentials(remote: Remote): CredentialsProvider? =
+        if (remote.username.isEmpty() && remote.token.isEmpty()) null
+        else UsernamePasswordCredentialsProvider(remote.username.ifEmpty { "git" }, remote.token)
+
+    private class Pending(val path: String, val bytes: ByteArray, val author: PersonIdent, val committer: PersonIdent, val message: String)
+
+    private companion object {
+        const val MAIN = "main"
+        const val TRACKING = "refs/msoc/upstream"
+        const val PUSHED = "refs/msoc/pushed"
+        const val SHOWN = "refs/msoc/shown"
+        const val TIMEOUT = 30
+        val UPDATED = setOf(RefUpdate.Result.NEW, RefUpdate.Result.FORCED, RefUpdate.Result.FAST_FORWARD, RefUpdate.Result.NO_CHANGE)
+    }
+}
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/sync/Sync.kt (3295 bytes)
+################################################################################
+package com.github.kusl.msoc.sync
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.github.kusl.msoc.App
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import java.time.Duration
+
+enum class SyncStatus { Idle, Waiting }
+
+fun describe(e: Throwable) = "${e.javaClass.simpleName}: ${e.message.orEmpty()}"
+
+class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val container = (applicationContext as App).container
+        return try {
+            var rounds = 0
+            do {
+                container.diary.sync()
+                container.mirror.sync()
+            } while (container.diary.hasUnpushed() && ++rounds < MAX_ROUNDS)
+            container.settings.lastError = null
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            container.settings.lastError = describe(e)
+            Result.retry()
+        }
+    }
+
+    private companion object {
+        const val MAX_ROUNDS = 3
+    }
+}
+
+class SyncScheduler(context: Context) {
+    private val work = WorkManager.getInstance(context)
+    private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+    fun schedulePeriodic() {
+        work.enqueueUniquePeriodicWork(
+            PERIODIC,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SyncWorker>(Duration.ofHours(6)).setConstraints(network).build(),
+        )
+    }
+
+    suspend fun request() {
+        val running = work.getWorkInfosForUniqueWorkFlow(NOW).first().any { it.state == WorkInfo.State.RUNNING }
+        work.enqueueUniqueWork(
+            NOW,
+            if (running) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<SyncWorker>()
+                .setConstraints(network)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Duration.ofSeconds(30))
+                .build(),
+        )
+    }
+
+    fun status(): Flow<SyncStatus> = work.getWorkInfosForUniqueWorkFlow(NOW).map { infos ->
+        if (infos.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }) SyncStatus.Waiting
+        else SyncStatus.Idle
+    }
+
+    fun finished(): Flow<Unit> = merge(states(NOW), states(PERIODIC)).filter { it != WorkInfo.State.RUNNING }.map { }
+
+    private fun states(name: String) = work.getWorkInfosForUniqueWorkFlow(name).map { it.firstOrNull()?.state }.distinctUntilChanged()
+
+    private companion object {
+        const val NOW = "sync"
+        const val PERIODIC = "sync-periodic"
+    }
+}
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/ui/ChatScreen.kt (7528 bytes)
+################################################################################
+package com.github.kusl.msoc.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.github.kusl.msoc.R
+import com.github.kusl.msoc.core.Entry
+import com.github.kusl.msoc.core.Sizes
+import com.github.kusl.msoc.sync.SyncStatus
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    entries: List<Entry>,
+    status: SyncStatus,
+    configured: Boolean,
+    readOnly: Boolean,
+    draft: String,
+    onDraft: (String) -> Unit,
+    onSend: () -> Unit,
+    onSettings: () -> Unit,
+    read: suspend (String) -> String?,
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                actions = { TextButton(onClick = onSettings) { Text(stringResource(R.string.settings)) } },
+            )
+        },
+        bottomBar = { if (!readOnly) InputBar(draft, onDraft, onSend) },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            val notice = when {
+                !configured -> stringResource(R.string.local_only)
+                status == SyncStatus.Waiting -> stringResource(R.string.sync_unavailable)
+                readOnly -> stringResource(R.string.read_only_notice)
+                else -> null
+            }
+            if (notice != null) {
+                Text(
+                    notice,
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (entries.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(stringResource(if (readOnly) R.string.empty_read_only else R.string.empty), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+            } else {
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    reverseLayout = true,
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(entries, key = { it.path }) { Bubble(it, read) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bubble(entry: Entry, read: suspend (String) -> String?) {
+    var expanded by rememberSaveable(entry.path) { mutableStateOf(false) }
+    var full by remember(entry.path) { mutableStateOf<String?>(null) }
+    if (expanded && full == null) LaunchedEffect(entry.path) { full = read(entry.path) }
+    val tint = if (entry.size > Sizes.WARN) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
+    val text = if (expanded) full ?: entry.preview else if (entry.truncated) entry.preview + "…" else entry.preview
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp),
+            modifier = Modifier.widthIn(max = 340.dp).clickable(enabled = entry.truncated) { expanded = !expanded },
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                SelectionContainer { Text(text, color = tint) }
+                Text(
+                    meta(entry),
+                    Modifier.align(Alignment.End),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tint.copy(alpha = 0.7f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InputBar(draft: String, onDraft: (String) -> Unit, onSend: () -> Unit) {
+    val size = remember(draft) { Sizes.utf8(draft) }
+    val tooLarge = size > Sizes.MAX
+    Surface(tonalElevation = 3.dp) {
+        Column(Modifier.navigationBarsPadding().imePadding().padding(8.dp)) {
+            if (size > Sizes.SHOW) {
+                Text(
+                    if (tooLarge) stringResource(R.string.too_large, Sizes.format(size), Sizes.format(Sizes.MAX)) else Sizes.format(size),
+                    Modifier.padding(start = 8.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (size > Sizes.WARN) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                OutlinedTextField(
+                    draft,
+                    onDraft,
+                    Modifier.weight(1f),
+                    placeholder = { Text(stringResource(R.string.placeholder)) },
+                    maxLines = 8,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = onSend, enabled = draft.isNotBlank() && !tooLarge) { Text(stringResource(R.string.send)) }
+            }
+        }
+    }
+}
+
+private val timeFormat = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+
+private fun meta(entry: Entry): String {
+    val time = timeFormat.format(entry.at.atZone(ZoneId.systemDefault()))
+    return if (entry.size > Sizes.SHOW) "$time  ${Sizes.format(entry.size)}" else time
+}
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/ui/MainActivity.kt (3215 bytes)
+################################################################################
+package com.github.kusl.msoc.ui
+
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.github.kusl.msoc.App
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val viewModel: MainViewModel by viewModels {
+        viewModelFactory { initializer { MainViewModel((application as App).container) } }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (savedInstanceState == null) receive(intent)
+        setContent { AppTheme { AppRoot(viewModel) } }
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.watch() } }
+    }
+
+    private fun receive(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        viewModel.receive(
+            intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString(),
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
+        )
+    }
+}
+
+@Composable
+private fun AppRoot(vm: MainViewModel) {
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    if (showSettings) {
+        SettingsScreen(
+            initial = remember { vm.config() },
+            lastError = remember { vm.lastError() },
+            onSave = { vm.save(it); showSettings = false },
+            onBack = { showSettings = false },
+        )
+    } else {
+        val entries by vm.entries.collectAsStateWithLifecycle()
+        val status by vm.status.collectAsStateWithLifecycle()
+        ChatScreen(entries, status, vm.configured, vm.readOnly, vm.draft, { vm.draft = it }, vm::send, { showSettings = true }, vm::read)
+    }
+}
+
+@Composable
+private fun AppTheme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    val context = LocalContext.current
+    val scheme = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dark -> darkColorScheme()
+        else -> lightColorScheme()
+    }
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/ui/MainViewModel.kt (4297 bytes)
+################################################################################
+package com.github.kusl.msoc.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.github.kusl.msoc.Container
+import com.github.kusl.msoc.core.Entry
+import com.github.kusl.msoc.core.Sizes
+import com.github.kusl.msoc.data.Config
+import com.github.kusl.msoc.sync.SyncStatus
+import com.github.kusl.msoc.sync.describe
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+class MainViewModel(private val container: Container) : ViewModel() {
+    private val _entries = MutableStateFlow<List<Entry>>(emptyList())
+    val entries: StateFlow<List<Entry>> = _entries.asStateFlow()
+    private val unreachable = MutableStateFlow(false)
+
+    @OptIn(FlowPreview::class)
+    val status: StateFlow<SyncStatus> = combine(container.sync.status(), unreachable) { work, down -> if (down) SyncStatus.Waiting else work }
+        .debounce(1500)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SyncStatus.Idle)
+
+    var draft by mutableStateOf("")
+    var configured by mutableStateOf(false)
+        private set
+    var readOnly by mutableStateOf(false)
+        private set
+
+    init {
+        adopt(container.settings.load())
+        container.sync.schedulePeriodic()
+        viewModelScope.launch { container.sync.request() }
+        viewModelScope.launch { container.sync.finished().collect { reload() } }
+    }
+
+    suspend fun watch() {
+        var wait = POLL
+        while (true) {
+            wait = if (poll()) POLL else (wait * 2).coerceAtMost(MAX_WAIT)
+            delay(wait)
+        }
+    }
+
+    fun receive(subject: String?, text: String?) {
+        val title = subject.orEmpty().trim()
+        val body = text.orEmpty().trim()
+        val shared = when {
+            title.isEmpty() || body.contains(title) -> body
+            body.isEmpty() -> title
+            else -> "$title\n$body"
+        }
+        if (shared.isNotEmpty()) draft = if (draft.isBlank()) shared else "${draft.trimEnd()}\n\n$shared"
+    }
+
+    fun send() {
+        val text = draft
+        if (readOnly || text.isBlank() || Sizes.utf8(text) > Sizes.MAX) return
+        draft = ""
+        viewModelScope.launch {
+            runCatching { container.diary.add(text) }.onFailure { draft = text }
+            reload()
+            container.sync.request()
+        }
+    }
+
+    fun config() = container.settings.load()
+
+    fun lastError() = container.settings.lastError
+
+    fun save(config: Config) {
+        val old = container.settings.load()
+        container.settings.save(config)
+        val new = container.settings.load()
+        adopt(new)
+        viewModelScope.launch {
+            if (old.url != new.url || old.branch != new.branch) {
+                container.diary.remoteChanged()
+                container.mirror.remoteChanged()
+            }
+            reload()
+            container.sync.request()
+        }
+    }
+
+    suspend fun read(path: String) = container.active().read(path)
+
+    private suspend fun poll(): Boolean = try {
+        if (container.active().refresh()) reload()
+        unreachable.value = false
+        container.settings.lastError = null
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        unreachable.value = configured
+        container.settings.lastError = describe(e)
+        false
+    }
+
+    private fun adopt(config: Config) {
+        configured = config.url.isNotEmpty()
+        readOnly = config.readOnly
+        container.shareTarget(!config.readOnly)
+    }
+
+    private suspend fun reload() {
+        _entries.value = container.active().entries()
+    }
+
+    private companion object {
+        val POLL = 30.seconds
+        val MAX_WAIT = 5.minutes
+    }
+}
+
+################################################################################
+# FILE: app/src/main/java/com/github/kusl/msoc/ui/SettingsScreen.kt (4720 bytes)
+################################################################################
+package com.github.kusl.msoc.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.github.kusl.msoc.R
+import com.github.kusl.msoc.data.Config
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(initial: Config, lastError: String?, onSave: (Config) -> Unit, onBack: () -> Unit) {
+    var config by remember { mutableStateOf(initial) }
+    BackHandler(onBack = onBack)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.settings)) },
+                navigationIcon = { TextButton(onClick = onBack) { Text(stringResource(R.string.back)) } },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Field(R.string.remote_url, config.url, KeyboardType.Uri) { config = config.copy(url = it) }
+            Field(R.string.username, config.username) { config = config.copy(username = it) }
+            Field(R.string.token, config.token, KeyboardType.Password, secret = true) { config = config.copy(token = it) }
+            Field(R.string.branch, config.branch) { config = config.copy(branch = it) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.read_only))
+                    Text(stringResource(R.string.read_only_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = config.readOnly, onCheckedChange = { config = config.copy(readOnly = it) })
+            }
+            Field(R.string.author_name, config.authorName) { config = config.copy(authorName = it) }
+            Field(R.string.author_email, config.authorEmail, KeyboardType.Email) { config = config.copy(authorEmail = it) }
+            Button(onClick = { onSave(config) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.save)) }
+            if (lastError != null) {
+                Text(stringResource(R.string.last_error, lastError), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Text(stringResource(R.string.settings_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun Field(
+    @StringRes label: Int,
+    value: String,
+    type: KeyboardType = KeyboardType.Text,
+    secret: Boolean = false,
+    onChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value,
+        onChange,
+        Modifier.fillMaxWidth(),
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false),
+    )
+}
+
+################################################################################
+# FILE: app/src/main/res/drawable/ic_launcher_foreground.xml (434 bytes)
+################################################################################
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M36,32h36a8,8 0,0 1,8 8v22a8,8 0,0 1,-8 8h-24l-12,10v-10a8,8 0,0 1,-8 -8v-22a8,8 0,0 1,8 -8z M38,44h32v3h-32z M38,52h22v3h-22z" />
+</vector>
+
+################################################################################
+# FILE: app/src/main/res/mipmap-anydpi/ic_launcher.xml (341 bytes)
+################################################################################
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+
+################################################################################
+# FILE: app/src/main/res/values-night/themes.xml (101 bytes)
+################################################################################
+<resources>
+    <style name="Theme.Msoc" parent="android:Theme.Material.NoActionBar" />
+</resources>
+
+################################################################################
+# FILE: app/src/main/res/values/strings.xml (1624 bytes)
+################################################################################
+<resources>
+    <string name="app_name">Stream of Consciousness</string>
+    <string name="settings">Settings</string>
+    <string name="back">Back</string>
+    <string name="send">Send</string>
+    <string name="placeholder">Write to yourself</string>
+    <string name="empty">Nothing here yet. Write your first entry below.</string>
+    <string name="empty_read_only">Nothing here yet.</string>
+    <string name="sync_unavailable">Sync not currently possible</string>
+    <string name="local_only">Not syncing. Add a git remote in Settings.</string>
+    <string name="read_only_notice">Read only. New entries appear automatically.</string>
+    <string name="too_large">%1$s exceeds the %2$s limit</string>
+    <string name="remote_url">Remote URL (https)</string>
+    <string name="username">Username</string>
+    <string name="token">Token or password</string>
+    <string name="branch">Branch (blank for remote default)</string>
+    <string name="read_only">Read only</string>
+    <string name="read_only_hint">Show the remote\'s entries without writing or pushing. Your own entries stay on this device and sync again when this is off.</string>
+    <string name="author_name">Commit author name</string>
+    <string name="author_email">Commit author email</string>
+    <string name="save">Save and sync</string>
+    <string name="last_error">Last sync error: %1$s</string>
+    <string name="settings_hint">Most forges accept a personal access token with write access as the password. Leave username and token blank for public or login-free remotes. Entries are stored under entries/ in the remote.</string>
+</resources>
+
+################################################################################
+# FILE: app/src/main/res/values/themes.xml (164 bytes)
+################################################################################
+<resources>
+    <color name="ic_launcher_background">#2F4858</color>
+    <style name="Theme.Msoc" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
+
+################################################################################
+# FILE: app/src/main/res/xml/data_extraction_rules.xml (464 bytes)
+################################################################################
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+    </device-transfer>
+</data-extraction-rules>
+
+################################################################################
+# FILE: app/src/test/java/com/github/kusl/msoc/core/DiaryTest.kt (6507 bytes)
+################################################################################
+package com.github.kusl.msoc.core
+
+import com.github.kusl.msoc.git.GitRepo
+import com.github.kusl.msoc.git.Remote
+import kotlinx.coroutines.runBlocking
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.lib.PersonIdent
+import org.eclipse.jgit.transport.RefSpec
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class DiaryTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private lateinit var remote: File
+    private val other = PersonIdent("Other", "other@example.com")
+
+    private class FakeSettings(var target: Remote?, var viewOnly: Boolean = false) : SettingsSource {
+        override fun remote() = target
+        override fun readOnly() = viewOnly
+        override fun author() = "Tester" to "tester@example.com"
+    }
+
+    @Before
+    fun setUp() {
+        remote = bare("remote.git")
+    }
+
+    private fun bare(name: String) = tmp.newFolder(name).also { Git.init().setBare(true).setInitialBranch("main").setDirectory(it).call().close() }
+
+    private fun upstream(dir: File = remote) = Remote(dir.absolutePath, "main", "", "")
+
+    private fun device(settings: SettingsSource = FakeSettings(upstream()), mirror: Boolean = false): Diary {
+        val dir = tmp.newFolder()
+        return Diary(dir, GitRepo(dir, EntryNaming.DIR, EntryNaming::renamed), settings, mirror)
+    }
+
+    private fun reader(settings: FakeSettings = FakeSettings(upstream(), viewOnly = true)) = device(settings, mirror = true)
+
+    private suspend fun Diary.texts() = entries().map { read(it.path) }.toSet()
+
+    private fun remoteCommits() = Git.open(remote).use { it.log().call().count() }
+
+    private fun withClone(block: (Git) -> Unit) = Git.cloneRepository().setURI(remote.absolutePath).setDirectory(tmp.newFolder()).call().use { git ->
+        block(git)
+        git.commit().setAuthor(other).setCommitter(other).setMessage("external").call()
+        git.push().setRemote(remote.absolutePath).setRefSpecs(RefSpec("HEAD:refs/heads/main")).call()
+    }
+
+    @Test
+    fun devicesConverge() = runBlocking<Unit> {
+        val a = device()
+        val b = device()
+        a.add("one")
+        b.add("two")
+        a.sync()
+        b.sync()
+        a.sync()
+        assertEquals(setOf("one", "two"), a.texts())
+        assertEquals(setOf("one", "two"), b.texts())
+        assertFalse(a.hasUnpushed())
+        assertFalse(b.hasUnpushed())
+        assertEquals(2, remoteCommits())
+    }
+
+    @Test
+    fun refreshReportsOnlyRemoteChanges() = runBlocking<Unit> {
+        val a = device()
+        val b = device()
+        a.add("one")
+        a.sync()
+        assertTrue(b.refresh())
+        assertFalse(b.refresh())
+        a.add("two")
+        a.sync()
+        assertTrue(b.refresh())
+        assertEquals(setOf("one", "two"), b.texts())
+    }
+
+    @Test
+    fun offlineEntriesArePushedLater() = runBlocking<Unit> {
+        val settings = FakeSettings(null)
+        val a = device(settings)
+        a.add("one")
+        a.add("two")
+        a.sync()
+        assertFalse(a.hasUnpushed())
+        settings.target = upstream()
+        assertTrue(a.hasUnpushed())
+        a.sync()
+        assertFalse(a.hasUnpushed())
+        assertEquals(2, remoteCommits())
+    }
+
+    @Test
+    fun oversizedEntryIsRejected() = runBlocking<Unit> {
+        val a = device()
+        assertTrue(runCatching { a.add("x".repeat((Sizes.MAX + 1).toInt())) }.isFailure)
+        assertTrue(a.entries().isEmpty())
+    }
+
+    @Test
+    fun remoteDeletionIsRespected() = runBlocking<Unit> {
+        val a = device()
+        a.add("gone")
+        a.sync()
+        val path = a.entries().single().path
+        withClone { it.rm().addFilepattern(path).call() }
+        a.add("kept")
+        a.sync()
+        assertEquals(setOf("kept"), a.texts())
+    }
+
+    @Test
+    fun conflictingPathKeepsBothVersions() = runBlocking<Unit> {
+        val a = device()
+        a.add("mine")
+        val path = a.entries().single().path
+        withClone { git ->
+            File(git.repository.workTree, path).apply { parentFile?.mkdirs() }.writeText("theirs")
+            git.add().addFilepattern(path).call()
+        }
+        a.sync()
+        assertEquals(setOf("mine", "theirs"), a.texts())
+        assertEquals("theirs", a.read(path))
+        assertFalse(a.hasUnpushed())
+    }
+
+    @Test
+    fun readOnlyNeverPushes() = runBlocking<Unit> {
+        val settings = FakeSettings(upstream(), viewOnly = true)
+        val a = device(settings)
+        a.add("one")
+        assertFalse(a.sync())
+        assertFalse(a.hasUnpushed())
+        settings.viewOnly = false
+        assertTrue(a.hasUnpushed())
+        a.sync()
+        assertEquals(1, remoteCommits())
+    }
+
+    @Test
+    fun mirrorFollowsRemote() = runBlocking<Unit> {
+        val writer = device()
+        val mirror = reader()
+        assertFalse(mirror.refresh())
+        writer.add("one")
+        writer.sync()
+        assertTrue(mirror.refresh())
+        assertEquals(setOf("one"), mirror.texts())
+        assertFalse(mirror.refresh())
+        writer.add("two")
+        writer.sync()
+        assertTrue(mirror.refresh())
+        assertEquals(setOf("one", "two"), mirror.texts())
+        assertFalse(mirror.hasUnpushed())
+    }
+
+    @Test
+    fun mirrorFollowsRemoteDeletion() = runBlocking<Unit> {
+        val writer = device()
+        writer.add("gone")
+        writer.sync()
+        val mirror = reader()
+        mirror.refresh()
+        val path = writer.entries().single().path
+        withClone { it.rm().addFilepattern(path).call() }
+        assertTrue(mirror.refresh())
+        assertTrue(mirror.entries().isEmpty())
+    }
+
+    @Test
+    fun mirrorClearsWhenRemoteChanges() = runBlocking<Unit> {
+        val writer = device()
+        writer.add("one")
+        writer.sync()
+        val settings = FakeSettings(upstream(), viewOnly = true)
+        val mirror = reader(settings)
+        mirror.refresh()
+        settings.target = upstream(bare("empty.git"))
+        mirror.remoteChanged()
+        assertTrue(mirror.entries().isEmpty())
+        assertFalse(mirror.refresh())
+        settings.target = upstream()
+        mirror.remoteChanged()
+        assertTrue(mirror.refresh())
+        assertEquals(setOf("one"), mirror.texts())
+    }
+
+    @Test
+    fun mirrorNeverWrites() = runBlocking<Unit> {
+        val mirror = reader()
+        assertTrue(runCatching { mirror.add("nope") }.isFailure)
+    }
+}
+
+################################################################################
+# FILE: app/src/test/java/com/github/kusl/msoc/core/EntryNamingTest.kt (936 bytes)
+################################################################################
+package com.github.kusl.msoc.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+
+class EntryNamingTest {
+    private val at = Instant.parse("2026-10-18T14:27:05.123Z")
+
+    @Test
+    fun pathEncodesUtcTimestamp() {
+        val path = EntryNaming.newPath(at)
+        assertTrue(path, path.matches(Regex("""entries/2026/10/18/2026-10-18T14-27-05\.123Z-[0-9a-f]{8}\.txt""")))
+        assertEquals(at, EntryNaming.instantOf(path))
+    }
+
+    @Test
+    fun renameKeepsTimestamp() {
+        val path = EntryNaming.newPath(at)
+        val renamed = EntryNaming.renamed(path)
+        assertNotEquals(path, renamed)
+        assertEquals(at, EntryNaming.instantOf(renamed))
+    }
+
+    @Test
+    fun foreignFilesAreIgnored() {
+        assertNull(EntryNaming.instantOf("entries/notes.txt"))
+    }
+}
+
+################################################################################
+# FILE: app/src/test/java/com/github/kusl/msoc/core/SizesTest.kt (437 bytes)
+################################################################################
+package com.github.kusl.msoc.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SizesTest {
+    @Test
+    fun utf8MatchesEncoder() {
+        val text = "aé€😀\n"
+        assertEquals(text.encodeToByteArray().size.toLong(), Sizes.utf8(text))
+    }
+
+    @Test
+    fun formatsBinaryUnits() {
+        assertEquals("100.0 KiB", Sizes.format(102_400))
+        assertEquals("1.5 MiB", Sizes.format(1_572_864))
+    }
+}
+
+################################################################################
+# FILE: app/src/test/java/com/github/kusl/msoc/ui/ChatScreenTest.kt (2124 bytes)
+################################################################################
+package com.github.kusl.msoc.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import com.github.kusl.msoc.core.Entry
+import com.github.kusl.msoc.sync.SyncStatus
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.time.Instant
+
+@RunWith(RobolectricTestRunner::class)
+class ChatScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun show(
+        entries: List<Entry> = emptyList(),
+        configured: Boolean = true,
+        readOnly: Boolean = false,
+        status: SyncStatus = SyncStatus.Idle,
+        draft: String = "",
+    ) = compose.setContent { MaterialTheme { ChatScreen(entries, status, configured, readOnly, draft, {}, {}, {}, { "" }) } }
+
+    @Test
+    fun showsEntriesAndLargeSizes() {
+        show(
+            listOf(
+                Entry("entries/b.txt", Instant.parse("2026-10-18T14:28:05Z"), 5, "hello", false),
+                Entry("entries/a.txt", Instant.parse("2026-10-18T14:27:05Z"), 2L * 1024 * 1024, "huge", true),
+            ),
+        )
+        compose.onNodeWithText("hello").assertExists()
+        compose.onNodeWithText("huge…").assertExists()
+        compose.onNodeWithText("2.0 MiB", substring = true).assertExists()
+    }
+
+    @Test
+    fun blankDraftCannotBeSent() {
+        show(draft = "   ")
+        compose.onNodeWithText("Send").assertIsNotEnabled()
+    }
+
+    @Test
+    fun showsDiscreetNotices() {
+        show(configured = false)
+        compose.onNodeWithText("Add a git remote", substring = true).assertExists()
+    }
+
+    @Test
+    fun showsSyncUnavailable() {
+        show(status = SyncStatus.Waiting)
+        compose.onNodeWithText("Sync not currently possible").assertExists()
+    }
+
+    @Test
+    fun readOnlyHidesInput() {
+        show(readOnly = true)
+        compose.onNodeWithText("Send").assertDoesNotExist()
+        compose.onNodeWithText("Read only", substring = true).assertExists()
+    }
+}
+
+################################################################################
+# FILE: app/src/test/resources/robolectric.properties (7 bytes)
+################################################################################
+sdk=35
+
+################################################################################
+# FILE: build.gradle.kts (170 bytes)
+################################################################################
+plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.kotlin.compose) apply false
+}
+
+################################################################################
+# FILE: docs/SPEC.md (3279 bytes)
+################################################################################
+# Specification
+
+## Product
+
+- Android-only app, Kotlin and Jetpack Compose, no cross-platform frameworks. Never published on Google Play; distributed through GitHub releases and Obtainium.
+- Chat-style UI: the user messages themselves. Bubbles for entries, a text box that grows with long input.
+- Append-only diary. No editing or deleting entries. Plain UTF-8 text, no markdown.
+- Each entry is its own timestamped file and its own commit, committed immediately, online or not.
+- Sizes: over 100 KiB show the size, over 1 MiB show the entry in red, 10 MiB hard limit.
+- Share target for plain text only. Shared text (with its subject on the first line when the text does not already contain it) is placed in the input box for review, appended after any existing draft, and never saved without pressing Send. The share target is disabled while read-only mode is on.
+- One git remote per installation, any forge or host. Make no assumptions about visibility or provider. Credentials are entered by the user.
+- Sync: fetch and integrate before push, rebase semantics, the remote wins, never lose a local entry. Entries live under `entries/` so conflicts should not happen; when they do, keep the remote file and store the local entry under a new name.
+- When the remote is unreachable, show a small notice and retry with backoff, triggered by network availability. Be gentle on the battery.
+- While the app is visible, poll the remote branch tip every 30 seconds with `ls-remote` and fetch only when it changed, backing off to five minutes on failure. No polling when not visible. No push services or servers.
+- Read-only mode: follow a remote without committing or pushing. Uses a separate local mirror reset to the remote; the writable diary repository is untouched and resumes syncing when read-only is off.
+- App-scoped storage only. No storage permission ever.
+- SHA-1 repositories for now. Switching git libraries later for SHA-256 is acceptable.
+- Self-contained: users install nothing else. Free dependencies only, as few as practical, always the latest versions.
+
+## Engineering
+
+- SOLID, current Android best practices, latest stable dependencies and GitHub Actions.
+- No deprecated APIs, DSLs or opt-out flags when a supported replacement exists: AGP built-in Kotlin and new DSL, lifecycle-aware state collection, `java.time` durations, current Compose test APIs. Builds should be free of deprecation warnings.
+- CI uses only open source tooling, including the MIT-licensed basic Gradle cache provider.
+- Every push to `main` produces a full signed GitHub release with an APK and a strictly increasing version code.
+- Automated tests run on free GitHub Actions runners of a public repository.
+- Signing secrets (`release.keystore`, `release.keystore.base64`, `keystore.properties`, `password.sh`, `password.log`, `local.properties`) are never committed.
+
+## Working rules for LLM contributions
+
+- Read `docs/llm/dump.txt` first. Keep code concise so the dump fits in Claude project knowledge.
+- No code comments. Low verbosity.
+- Under about five changed files: give full paths and full file contents. More: one tar.gz with unambiguous paths, and list files to delete.
+- No sed or patch scripts. Full files only.
+- Keep `README.md` and this file current with the code.
+
+################################################################################
+# FILE: export.sh (1623 bytes)
+################################################################################
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)" || exit 0
+cd "$REPO_ROOT"
+
+OUTPUT_DIR="docs/llm"
+OUTPUT_FILE="$OUTPUT_DIR/dump.txt"
+EXCLUDE='^(docs/llm/|gradlew$|gradlew\.bat$|gradle/wrapper/)'
+
+mapfile -t FILES < <(git ls-files --cached --others --exclude-standard | grep -Ev "$EXCLUDE" | sort -u)
+
+mkdir -p "$OUTPUT_DIR"
+TMP_FILE="$(mktemp "$OUTPUT_DIR/.dump.XXXXXX")"
+trap 'rm -f "$TMP_FILE"' EXIT
+
+{
+    echo "# REPOSITORY CONTEXT DUMP"
+    echo "Generated: $(date --iso-8601=seconds)"
+    echo "Branch:    $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo none)"
+    echo "Commit:    $(git log -1 --pretty='%h %ci %s' 2>/dev/null || echo none)"
+    echo "Remote:    $(git remote get-url origin 2>/dev/null || echo none)"
+    echo "Excluded:  $EXCLUDE"
+    echo
+    echo "## STATUS"
+    git status --short | grep -v ' docs/llm/' || true
+    echo
+    echo "## FILES (${#FILES[@]})"
+    printf '%s\n' "${FILES[@]}"
+    for f in "${FILES[@]}"; do
+        [[ -f "$f" ]] || continue
+        echo
+        echo "################################################################################"
+        echo "# FILE: $f ($(wc -c < "$f") bytes)"
+        echo "################################################################################"
+        if [[ ! -s "$f" ]] || grep -Iq . "$f"; then
+            cat "$f"
+            [[ -z "$(tail -c1 "$f")" ]] || echo
+        else
+            echo "[binary omitted]"
+        fi
+    done
+} > "$TMP_FILE"
+
+cat "$TMP_FILE"
+mv -f "$TMP_FILE" "$OUTPUT_FILE"
+
+################################################################################
+# FILE: .github/dependabot.yml (196 bytes)
+################################################################################
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+################################################################################
+# FILE: .github/workflows/ci.yml (721 bytes)
+################################################################################
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - run: ./gradlew testDebugUnitTest assembleDebug --stacktrace --warning-mode all
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: app/build/reports/tests
+
+################################################################################
+# FILE: .github/workflows/release.yml (1830 bytes)
+################################################################################
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MSOC_VERSION_CODE: ${{ github.run_number }}
+      MSOC_VERSION_NAME: 1.0.${{ github.run_number }}
+      APK_NAME: my-stream-of-consciousness-v1.0.${{ github.run_number }}.apk
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - name: Decode keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::KEYSTORE_BASE64 secret is not set"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "MSOC_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+      - name: Test and assemble
+        env:
+          MSOC_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          MSOC_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          MSOC_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew testDebugUnitTest :app:assembleRelease --stacktrace --warning-mode all
+      - run: cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$APK_NAME"
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ env.MSOC_VERSION_NAME }}
+          name: v${{ env.MSOC_VERSION_NAME }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          generate_release_notes: true
+          files: ${{ runner.temp }}/${{ env.APK_NAME }}
+
+################################################################################
+# FILE: .gitignore (246 bytes)
+################################################################################
+*.apk
+*.aab
+*.aar
+*.ap_
+*.dex
+.gradle/
+.kotlin/
+build/
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+.DS_Store
+Thumbs.db
+*.jks
+*.keystore
+release.keystore
+release.keystore.base64
+keystore.properties
+local.properties
+password.sh
+password.log
+
+################################################################################
+# FILE: gradle/libs.versions.toml (1425 bytes)
+################################################################################
+[versions]
+agp = "9.5.2"
+kotlin = "2.4.21"
+composeBom = "2026.11.01"
+activity = "1.13.0"
+lifecycle = "2.11.0"
+work = "2.12.0"
+jgit = "7.8.1.202611041320-r"
+junit = "4.13.2"
+robolectric = "4.18.1"
+
+[libraries]
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+androidx-lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel", version.ref = "lifecycle" }
+androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+jgit = { module = "org.eclipse.jgit:org.eclipse.jgit", version.ref = "jgit" }
+junit = { module = "junit:junit", version.ref = "junit" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+
+################################################################################
+# FILE: gradle.properties (221 bytes)
+################################################################################
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+org.gradle.caching=true
+org.gradle.parallel=true
+org.gradle.configuration-cache=true
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+kotlin.code.style=official
+
+################################################################################
+# FILE: output.txt (0 bytes)
+################################################################################
+
+################################################################################
+# FILE: README.md (6395 bytes)
+################################################################################
+# My Stream Of Consciousness
+
+> This project contains code generated by LLMs. Treat it as experimental.
+
+An append-only diary for Android that feels like messaging yourself. Every message is saved as its own plain-text file, committed to a local git repository immediately, and synced to one git remote of your choice whenever the network allows.
+
+## Install
+
+Download the APK from [Releases](https://github.com/kusl/my-stream-of-consciousness/releases) or add this repository to [Obtainium](https://github.com/ImranR98/Obtainium). Requires Android 8.0 (API 26) or newer. Every push to `main` publishes a release with a higher version code. The app is not on Google Play, so Android may show a Play Protect warning on install.
+
+## Setup
+
+Open **Settings** and enter:
+
+- **Remote URL**: any https git remote you can reach (GitHub, GitLab, Codeberg, Forgejo, Gitea, self-hosted).
+- **Username and token**: most forges accept a personal access token with write access as the password. Leave both blank if the remote needs no login.
+- **Branch**: blank uses the remote's default branch, or `main` for an empty repository.
+- **Read only**: follow a remote without writing to it, for example someone's public diary. Public repositories need no username or token. The input box is hidden, the app leaves the share sheet, and nothing is committed or pushed.
+- **Commit author**: name and email used for your commits.
+
+Without a remote the app works fully offline. Entries are pushed once a remote is added.
+
+The app only writes under `entries/`. Anything else in the remote, such as a `README.md` added through the forge's web interface, is left alone and kept on the device after the next sync.
+
+## Sharing
+
+Stream of Consciousness appears in Android's share sheet for plain text, such as a selected passage, a link, or a note. Shared text is placed in the input box, after any draft already there, so you can edit it before pressing **Send**. If the sharing app also sends a subject, such as a page title, it goes on the first line unless the text already contains it. Images, videos and files are not accepted. While read only is on, the app is removed from the share sheet.
+
+## How it works
+
+- Each message becomes `entries/YYYY/MM/DD/<UTC timestamp>-<random>.txt` and its own commit, made immediately, even offline.
+- If writing the file fails, nothing is kept and the text stays in the input box. If only the commit fails, the file is kept and committed with its original timestamp on the next sync.
+- While the app is on screen it checks the remote every 30 seconds with a single `ls-remote` request and only fetches when the branch tip changed, so entries from other devices appear without sending anything. While the remote is unreachable the check backs off up to five minutes and a small notice is shown. The check stops when the app leaves the screen.
+- In the background, sync runs through WorkManager after each message, when the app opens, and every six hours, only with a network connection, retrying with exponential backoff.
+- There is no instant push. Forges only announce new commits through webhooks, which would need a server and a push service; the app avoids both, so cheap polling while visible is the trade-off.
+- Read only mode keeps a separate local mirror that is reset to the remote branch on every change and wiped when the remote URL or branch changes. Your own diary repository is left untouched and syncs again when read only is turned off.
+- The remote always wins. Unpushed local commits are replayed on top of the remote branch (a rebase). Existing files are never modified. If the remote already has a different file at the same path, the local entry is kept under a new name. Entries deleted on the remote stay deleted.
+- Entries over 100 KiB show their size, entries over 1 MiB are shown in red, and 10 MiB is the limit per entry, enforced by both the input box and the diary itself.
+- The share target is an `activity-alias` of the main screen for `ACTION_SEND` with `text/plain`. It is enabled or disabled with the package manager when read only changes.
+- The token is encrypted with an Android Keystore key. App data is excluded from cloud backup and device transfer.
+- Only app-private storage is used. The only permission is internet access.
+- Git is provided by [JGit](https://www.eclipse.org/jgit/) (EPL-2.0), so only SHA-1 repositories are supported.
+
+## Development
+
+```bash
+./gradlew testDebugUnitTest assembleDebug
+```
+
+The build uses AGP built-in Kotlin and the new AGP DSL, with no legacy opt-out flags. The Kotlin Gradle plugin is declared only in the root build file to pin its version.
+
+Tests run on the JVM with no emulator: sync scenarios against local bare repositories, and Compose UI tests under Robolectric.
+
+Release signing reads `keystore.properties` in the repository root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`, with `storeFile` relative to `app/`) or the `MSOC_KEYSTORE_PATH`, `MSOC_KEYSTORE_PASSWORD`, `MSOC_KEY_ALIAS` and `MSOC_KEY_PASSWORD` environment variables. Without either, release builds use the debug key.
+
+## CI
+
+- `ci.yml`: tests and a debug build on pull requests and branches other than `main`.
+- `release.yml`: on every push to `main`, tests, a signed release APK and a GitHub release `v1.0.<run number>`. Needs repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
+- Both use the open source `basic` cache provider of `gradle/actions` and print all Gradle deprecation warnings.
+- Dependabot keeps Gradle dependencies and GitHub Actions current.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `app/src/main/AndroidManifest.xml` | Launcher activity and the plain-text share target alias |
+| `app/src/main/java/.../core/` | Entry naming, size rules, `Diary` (serialized repository access, writable or mirror) |
+| `app/src/main/java/.../git/GitRepo.kt` | Commit, change detection, fetch, replay, push and mirroring with JGit |
+| `app/src/main/java/.../data/Settings.kt` | Preferences and Keystore token encryption |
+| `app/src/main/java/.../sync/Sync.kt` | WorkManager worker and scheduling |
+| `app/src/main/java/.../ui/` | Compose screens and view model, including foreground polling and shared text |
+| `docs/SPEC.md` | Product requirements and working rules |
+| `export.sh` | Writes `docs/llm/dump.txt` for LLM context, excluding `docs/llm/` and the Gradle wrapper |
+
+################################################################################
+# FILE: settings.gradle.kts (548 bytes)
+################################################################################
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "MyStreamOfConsciousness"
+include(":app")
