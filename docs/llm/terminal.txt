@@ -1,0 +1,2 @@
+cd /home/kushal/src/kotlin/my-stream-of-consciousness/; time bash export.sh > output.txt;
+
